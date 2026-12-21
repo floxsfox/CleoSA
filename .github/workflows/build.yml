@@ -1,0 +1,67 @@
+name: Build CleoSA (AML)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Ambil header AML (folder mod)
+        run: |
+          curl -fL -o aml.zip https://github.com/RusJJ/AndroidModLoader/archive/refs/heads/main.zip
+          unzip -q aml.zip
+          rm -rf mod
+          mv AndroidModLoader-main/mod ./mod
+
+      - name: Ambil isautils.h (SAUtils)
+        run: curl -fL -o isautils.h https://github.com/AndroidModLoader/SAUtils/raw/main/isautils.h
+
+      - name: Kompilasi UI Java -> DEX -> dex_data.h
+        run: |
+          ANDROID_JAR=""
+          for d in $(ls -d "$ANDROID_HOME"/platforms/android-* | sort -V -r); do
+            if [ -f "$d/android.jar" ]; then ANDROID_JAR="$d/android.jar"; break; fi
+          done
+          D8=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/d8
+          echo "android.jar = $ANDROID_JAR"
+          echo "d8 = $D8"
+          mkdir -p build/classes build/dex
+          javac --release 8 -Xlint:-options -cp "$ANDROID_JAR" -d build/classes $(find java -name '*.java')
+          "$D8" --release --min-api 26 --lib "$ANDROID_JAR" --output build/dex $(find build/classes -name '*.class')
+          python3 - <<'PY'
+          data = open('build/dex/classes.dex', 'rb').read()
+          with open('dex_data.h', 'w') as f:
+              f.write('static const unsigned char CLEOSA_DEX[] = {\n')
+              for i in range(0, len(data), 16):
+                  f.write(','.join('0x%02x' % b for b in data[i:i+16]) + ',\n')
+              f.write('};\n')
+              f.write('static const unsigned int CLEOSA_DEX_LEN = %d;\n' % len(data))
+          print('dex bytes:', len(data))
+          PY
+
+      - name: Install Android NDK r24
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r24
+          local-cache: true
+
+      - name: Build native
+        run: ndk-build NDK_PROJECT_PATH=. APP_BUILD_SCRIPT=./Android.mk NDK_APPLICATION_MK=./Application.mk -j$(nproc)
+
+      - name: Upload libCleoSA.so
+        uses: actions/upload-artifact@v4
+        with:
+          name: libCleoSA-arm64
+          path: libs/arm64-v8a/libCleoSA.so
