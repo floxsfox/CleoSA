@@ -31,14 +31,18 @@ jobs:
       - name: Kompilasi UI Java -> DEX -> dex_data.h
         run: |
           ANDROID_JAR=""
-          for d in $(ls -d "$ANDROID_HOME"/platforms/android-* | sort -V -r); do
+          for d in $(ls -d "$ANDROID_HOME"/platforms/android-* | grep -v -E 'beta|ext|preview' | sort -V -r); do
             if [ -f "$d/android.jar" ]; then ANDROID_JAR="$d/android.jar"; break; fi
           done
           D8=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/d8
           echo "android.jar = $ANDROID_JAR"
           echo "d8 = $D8"
+          SRC=$(find . -name '*.java' -not -path './build/*')
+          echo "sumber java: $SRC"
+          if [ -z "$ANDROID_JAR" ]; then echo "android.jar tidak ketemu"; exit 1; fi
+          if [ -z "$SRC" ]; then echo "Menu.java tidak ada di repo. Upload folder java/ atau file Menu.java"; exit 1; fi
           mkdir -p build/classes build/dex
-          javac --release 8 -Xlint:-options -cp "$ANDROID_JAR" -d build/classes $(find java -name '*.java')
+          javac --release 8 -Xlint:-options -cp "$ANDROID_JAR" -d build/classes $SRC
           "$D8" --release --min-api 26 --lib "$ANDROID_JAR" --output build/dex $(find build/classes -name '*.class')
           python3 - <<'PY'
           data = open('build/dex/classes.dex', 'rb').read()
