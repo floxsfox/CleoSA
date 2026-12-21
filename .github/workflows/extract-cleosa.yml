@@ -1,0 +1,54 @@
+name: Extract CleoSA
+
+on:
+  workflow_dispatch:
+    inputs:
+      zip_path:
+        description: 'Path ZIP (kosongkan = cari CleoSA-Project.zip otomatis)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  extract:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Ekstrak ZIP ke repo
+        env:
+          ZIP_IN: ${{ github.event.inputs.zip_path }}
+        run: |
+          ZIP="$ZIP_IN"
+          if [ -z "$ZIP" ]; then
+            ZIP=$(find . -maxdepth 3 -name 'CleoSA-Project.zip' -not -path './.git/*' | head -n1)
+          fi
+          if [ -z "$ZIP" ] || [ ! -f "$ZIP" ]; then
+            echo "ZIP tidak ketemu. Upload CleoSA-Project.zip ke repo dulu."
+            exit 1
+          fi
+          echo "ZIP: $ZIP"
+          rm -rf /tmp/cleosa && mkdir -p /tmp/cleosa
+          unzip -q "$ZIP" -d /tmp/cleosa
+          SRC=/tmp/cleosa
+          if [ ! -f "$SRC/main.cpp" ]; then
+            SUB=$(find /tmp/cleosa -maxdepth 2 -name main.cpp | head -n1)
+            if [ -n "$SUB" ]; then SRC=$(dirname "$SUB"); fi
+          fi
+          if [ ! -f "$SRC/main.cpp" ]; then echo "main.cpp tidak ada di ZIP"; exit 1; fi
+          rm -rf "$SRC/.github"
+          cp -a "$SRC"/. .
+          echo "Isi repo sekarang:"
+          ls -la
+          find java -type f
+
+      - name: Commit hasil ekstrak
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Ekstrak project CleoSA" || echo "Tidak ada perubahan"
+          git push
